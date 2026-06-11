@@ -1,0 +1,194 @@
+import crypto from "crypto";
+import jwt from "jsonwebtoken";
+import { User } from "../models/user.model.js";
+import { ApiError } from "../utils/ApiError.js";
+import { ApiResponse } from "../utils/ApiResponse.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
+import { sendEmail } from "../utils/sendEmail.js";
+
+const refreshCookieOptions = {
+  httpOnly: true, // not readable by JS, so safe from XSS theft
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "strict",
+  maxAge: 7 * 24 * 60 * 60 * 1000,
+};
+
+const generateTokens = async (user) => {
+  const accessToken = user.generateAccessToken();
+  const refreshToken = user.generateRefreshToken();
+
+  // only the latest refresh token is valid (rotation)
+  user.refreshToken = refreshToken;
+  await user.save({ validateBeforeSave: false });
+
+  return { accessToken, refreshToken };
+};
+
+const registerUser = asyncHandler(async (req, res) => {
+  const { name, email, password } = req.body;
+
+  if (!name?.trim() || !email?.trim() || !password) {
+    throw new ApiError(400, "Name, email and password are required");
+  }
+  if (password.length < 6) {
+    throw new ApiError(400, "Password must be at least 6 characters");
+  }
+
+  const existing = await User.findOne({ email: email.toLowerCase() });
+  if (existing) {
+    throw new ApiError(409, "An account with this email already exists");
+  }
+
+  const user = await User.create({ name: name.trim(), email, password });
+  const { accessToken, refreshToken } = await generateTokens(user);
+
+  const safeUser = await User.findById(user._id).select(
+    "-password -refreshToken -resetPasswordToken -resetPasswordExpiry"
+  );
+
+  return res
+    .status(201)
+    .cookie("refreshToken", refreshToken, refreshCookieOptions)
+    .json(new ApiResponse(201, { user: safeUser, accessToken }, "Account created"));
+});
+
+const loginUser = asyncHandler(async (req, res) => {
+  const { email, password } = req.body;
+
+  if (!email?.trim() || !password) {
+    throw new ApiError(400, "Email and password are required");
+  }
+
+  const user = await User.findOne({ email: email.toLowerCase() });
+  if (!user || !(await user.isPasswordCorrect(password))) {
+    throw new ApiError(401, "Invalid email or password");
+  }
+
+  const { accessToken, refreshToken } = await generateTokens(user);
+
+  const safeUser = await User.findById(user._id).select(
+    "-password -refreshToken -resetPasswordToken -resetPasswordExpiry -resume.text"
+  );
+
+  return res
+    .status(200)
+    .cookie("refreshToken", refreshToken, refreshCookieOptions)
+    .json(new ApiResponse(200, { user: safeUser, accessToken }, "Logged in"));
+});
+
+const logoutUser = asyncHandler(async (req, res) => {
+  await User.findByIdAndUpdate(req.user._id, { $unset: { refreshToken: 1 } });
+
+  return res
+    .status(200)
+    .clearCookie("refreshToken", refreshCookieOptions)
+    .json(new ApiResponse(200, {}, "Logged out"));
+});
+
+const refreshAccessToken = asyncHandler(async (req, res) => {
+  const incomingToken = req.cookies?.refreshToken;
+  if (!incomingToken) {
+    throw new ApiError(401, "No refresh token");
+  }
+
+  let decoded;
+  try {
+    decoded = jwt.verify(incomingToken, process.env.JWT_REFRESH_SECRET);
+  } catch {
+    throw new ApiError(401, "Refresh token expired or invalid");
+  }
+
+  const user = await User.findById(decoded._id);
+  if (!user) {
+    throw new ApiError(401, "Invalid refresh token");
+  }
+
+  // Theft detection: the token is valid but it is not the one we stored,
+  // which means an old (rotated-out) token is being reused.
+  // Log the user out everywhere to be safe.
+  if (user.refreshToken !== incomingToken) {
+    user.refreshToken = undefined;
+    await user.save({ validateBeforeSave: false });
+    throw new ApiError(401, "Refresh token reuse detected, please log in again");
+  }
+
+  const { accessToken, refreshToken } = await generateTokens(user);
+
+  return res
+    .status(200)
+    .cookie("refreshToken", refreshToken, refreshCookieOptions)
+    .json(new ApiResponse(200, { accessToken }, "Token refreshed"));
+});
+
+const forgotPassword = asyncHandler(async (req, res) => {
+  const { email } = req.body;
+  if (!email?.trim()) {
+    throw new ApiError(400, "Email is required");
+  }
+
+  const user = await User.findOne({ email: email.toLowerCase() });
+
+  // always respond with 200 so attackers can't guess registered emails
+  if (user) {
+    const rawToken = crypto.randomBytes(32).toString("hex");
+    user.resetPasswordToken = crypto
+      .createHash("sha256")
+      .update(rawToken)
+      .digest("hex");
+    user.resetPasswordExpiry = new Date(Date.now() + 15 * 60 * 1000); // 15 min
+    await user.save({ validateBeforeSave: false });
+
+    const resetLink = `${process.env.FRONTEND_URL}/reset-password.html?token=${rawToken}`;
+    await sendEmail({
+      to: user.email,
+      subject: "Reset your Placement Assistant password",
+      html: `<p>Hi ${user.name},</p>
+             <p>Click <a href=\"${resetLink}\">here</a> to reset your password.</p>
+             <p>This link is valid for 15 minutes. If you didn't request this, just ignore this email.</p>`,
+    });
+  }
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, {}, "If that email exists, a reset link has been sent"));
+});
+
+const resetPassword = asyncHandler(async (req, res) => {
+  const { token, password } = req.body;
+
+  if (!token || !password) {
+    throw new ApiError(400, "Token and new password are required");
+  }
+  if (password.length < 6) {
+    throw new ApiError(400, "Password must be at least 6 characters");
+  }
+
+  const hashedToken = crypto.createHash("sha256").update(token).digest("hex");
+  const user = await User.findOne({
+    resetPasswordToken: hashedToken,
+    resetPasswordExpiry: { $gt: new Date() },
+  });
+
+  if (!user) {
+    throw new ApiError(400, "Reset link is invalid or has expired");
+  }
+
+  user.password = password; // pre-save hook hashes it
+  user.resetPasswordToken = undefined;
+  user.resetPasswordExpiry = undefined;
+  user.refreshToken = undefined; // log out all old sessions
+  await user.save();
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, {}, "Password reset successful, please log in"));
+});
+
+export {
+  registerUser,
+  loginUser,
+  logoutUser,
+  refreshAccessToken,
+  forgotPassword,
+  resetPassword,
+};
