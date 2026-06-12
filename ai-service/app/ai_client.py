@@ -16,7 +16,17 @@ async def ask_gemini(prompt: str) -> str:
     async with httpx.AsyncClient(timeout=90) as client:
         response = await client.post(url, params=params, json=payload)
         response.raise_for_status()
-        data = response.json()
+
+    
+    # async with httpx.AsyncClient(timeout=90) as client:
+    #     response = await client.post(url, params=params, json=payload)
+
+    # print("STATUS:", response.status_code)
+    # print("BODY:", response.text)
+    # response.raise_for_status()
+
+
+    data = response.json()
 
     return data["candidates"][0]["content"]["parts"][0]["text"]
 
@@ -33,3 +43,4 @@ async def ask_gemini_json(prompt: str) -> dict:
             cleaned = cleaned[4:].strip()
 
     return json.loads(cleaned)
+

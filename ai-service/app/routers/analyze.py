@@ -35,8 +35,9 @@ async def analyze(body: AnalyzeRequest):
     prompt = ANALYZE_PROMPT.format(resume=body.resume_text, jd=body.jd_text)
     try:
         result = await ask_gemini_json(prompt)
-    except Exception:
-        raise HTTPException(status_code=502, detail="AI analysis failed")
+    except Exception as e:
+        print("ANALYZE ERROR:", repr(e))
+        raise
 
     return {
         "ats_score": result.get("ats_score", 0),
