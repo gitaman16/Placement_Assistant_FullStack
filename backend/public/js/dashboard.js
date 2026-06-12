@@ -33,13 +33,14 @@ function renderResumeInfo() {
 }
 
 async function loadHistories() {
-  const items = await api("/histories");
   const list = document.getElementById("history-list");
+  try {
+    const items = await api("/histories");
 
-  if (!items.length) {
-    list.innerHTML = '<p class="muted">No analyses yet. Upload your resume and paste a JD above to get started.</p>';
-    return;
-  }
+    if (!items.length) {
+      list.innerHTML = '<p class="muted">No analyses yet. Upload your resume and paste a JD above to get started.</p>';
+      return;
+    }
 
   list.innerHTML = items
     .map(
@@ -71,6 +72,9 @@ async function loadHistories() {
       }
     });
   });
+  } catch (err) {
+    list.innerHTML = `<p class="error">${esc(err.message)}</p>`;
+  }
 }
 
 document.getElementById("profile-form").addEventListener("submit", async (e) => {
@@ -148,4 +152,7 @@ document.getElementById("logout-btn").addEventListener("click", async () => {
   window.location.href = "/login.html";
 });
 
-init();
+init().catch((err) => {
+  console.error("Page init failed:", err);
+  window.location.href = "/login.html";
+});

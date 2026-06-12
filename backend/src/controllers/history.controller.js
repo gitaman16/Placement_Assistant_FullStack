@@ -1,4 +1,5 @@
 import { History } from "../models/history.model.js";
+import { User } from "../models/user.model.js";
 import { Chat } from "../models/chat.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
@@ -27,7 +28,7 @@ const runAnalysis = async (historyId) => {
     history.status = "done";
     await history.save();
   } catch (error) {
-    console.log("Analysis failed:", error.message);
+    console.error("Analysis failed for history", historyId, error);
     await History.findByIdAndUpdate(historyId, { status: "failed" });
   }
 };
@@ -41,7 +42,9 @@ const createHistory = asyncHandler(async (req, res) => {
   if (!jdText?.trim()) {
     throw new ApiError(400, "Job description is required");
   }
-  if (!req.user.resume?.text) {
+
+  const userWithResume = await User.findById(req.user._id).select("resume");
+  if (!userWithResume?.resume?.text) {
     throw new ApiError(400, "Please upload your resume first");
   }
 
@@ -51,9 +54,9 @@ const createHistory = asyncHandler(async (req, res) => {
     jdText: jdText.trim(),
     status: "analyzing",
     resumeSnapshot: {
-      fileName: req.user.resume.fileName,
-      text: req.user.resume.text,
-      uploadedAt: req.user.resume.uploadedAt,
+      fileName: userWithResume.resume.fileName,
+      text: userWithResume.resume.text,
+      uploadedAt: userWithResume.resume.uploadedAt,
     },
   });
 

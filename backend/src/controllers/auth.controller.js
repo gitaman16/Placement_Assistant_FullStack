@@ -7,10 +7,16 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 import { sendEmail } from "../utils/sendEmail.js";
 
 const refreshCookieOptions = {
-  httpOnly: true, // not readable by JS, so safe from XSS theft
+  httpOnly: true,
   secure: process.env.NODE_ENV === "production",
   sameSite: "strict",
   maxAge: 7 * 24 * 60 * 60 * 1000,
+};
+
+const clearCookieOptions = {
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "strict",
 };
 
 const generateTokens = async (user) => {
@@ -30,6 +36,12 @@ const registerUser = asyncHandler(async (req, res) => {
   if (!name?.trim() || !email?.trim() || !password) {
     throw new ApiError(400, "Name, email and password are required");
   }
+
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (!emailRegex.test(email.trim())) {
+    throw new ApiError(400, "Please enter a valid email address");
+  }
+
   if (password.length < 6) {
     throw new ApiError(400, "Password must be at least 6 characters");
   }
@@ -81,7 +93,7 @@ const logoutUser = asyncHandler(async (req, res) => {
 
   return res
     .status(200)
-    .clearCookie("refreshToken", refreshCookieOptions)
+    .clearCookie("refreshToken", clearCookieOptions)
     .json(new ApiResponse(200, {}, "Logged out"));
 });
 

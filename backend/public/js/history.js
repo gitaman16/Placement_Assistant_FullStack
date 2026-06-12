@@ -1,5 +1,5 @@
 const historyId = new URLSearchParams(window.location.search).get("id");
-let history = null;
+let currentHistory = null;
 
 async function init() {
   const ok = await refreshSession();
@@ -17,27 +17,27 @@ async function init() {
 
 async function loadHistory() {
   try {
-    history = await api(`/histories/${historyId}`);
+    currentHistory = await api(`/histories/${historyId}`);
   } catch (err) {
     alert(err.message);
     window.location.href = "/dashboard.html";
     return;
   }
 
-  document.getElementById("history-title").textContent = history.title;
+  document.getElementById("history-title").textContent = currentHistory.title;
   renderStatus();
 }
 
 function renderStatus() {
-  document.getElementById("analyzing").hidden = history.status !== "analyzing";
-  document.getElementById("failed").hidden = history.status !== "failed";
-  document.getElementById("results").hidden = history.status !== "done";
+  document.getElementById("analyzing").hidden = currentHistory.status !== "analyzing";
+  document.getElementById("failed").hidden = currentHistory.status !== "failed";
+  document.getElementById("results").hidden = currentHistory.status !== "done";
 
-  if (history.status === "analyzing") {
-    setTimeout(loadHistory, 3000); // keep polling until done/failed
+  if (currentHistory.status === "analyzing") {
+    setTimeout(loadHistory, 3000);
     return;
   }
-  if (history.status === "done") {
+  if (currentHistory.status === "done") {
     renderResults();
   }
 }
@@ -52,13 +52,13 @@ function chips(skills, extraClass = "") {
 }
 
 function renderResults() {
-  document.getElementById("ats-score").textContent = history.analysis.atsScore ?? "-";
-  document.getElementById("matching-skills").innerHTML = chips(history.analysis.matchingSkills, "chip-green");
-  document.getElementById("required-skills").innerHTML = chips(history.analysis.requiredSkills);
-  document.getElementById("missing-skills").innerHTML = chips(history.analysis.missingSkills, "chip-red");
+  document.getElementById("ats-score").textContent = currentHistory.analysis.atsScore ?? "-";
+  document.getElementById("matching-skills").innerHTML = chips(currentHistory.analysis.matchingSkills, "chip-green");
+  document.getElementById("required-skills").innerHTML = chips(currentHistory.analysis.requiredSkills);
+  document.getElementById("missing-skills").innerHTML = chips(currentHistory.analysis.missingSkills, "chip-red");
 
-  if (history.roadmap) showRoadmap(history.roadmap);
-  if (history.questions && history.questions.length) renderQuestions();
+  if (currentHistory.roadmap) showRoadmap(currentHistory.roadmap);
+  if (currentHistory.questions && currentHistory.questions.length) renderQuestions();
 }
 
 // ---------- roadmap ----------
@@ -90,7 +90,7 @@ function renderQuestions() {
   document.getElementById("questions-btn").hidden = true;
   document.getElementById("answers-form").hidden = false;
 
-  document.getElementById("questions-list").innerHTML = history.questions
+  document.getElementById("questions-list").innerHTML = currentHistory.questions
     .map(
       (q, i) => `
       <div class="question">
@@ -113,7 +113,7 @@ document.getElementById("questions-btn").addEventListener("click", async (e) => 
   btn.textContent = "Generating...";
   try {
     const data = await api(`/histories/${historyId}/questions`, { method: "POST" });
-    history.questions = data.questions;
+    currentHistory.questions = data.questions;
     renderQuestions();
   } catch (err) {
     alert(err.message);
@@ -134,7 +134,7 @@ document.getElementById("answers-form").addEventListener("submit", async (e) => 
       method: "POST",
       body: JSON.stringify({ answers }),
     });
-    history.questions = data.questions;
+    currentHistory.questions = data.questions;
     renderQuestions();
   } catch (err) {
     alert(err.message);
@@ -188,4 +188,7 @@ document.getElementById("chat-form").addEventListener("submit", async (e) => {
   btn.disabled = false;
 });
 
-init();
+init().catch((err) => {
+  console.error("Page init failed:", err);
+  window.location.href = "/login.html";
+});

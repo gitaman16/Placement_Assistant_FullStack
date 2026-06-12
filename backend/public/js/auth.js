@@ -1,11 +1,8 @@
-// One small script for all auth pages: login, signup, forgot, reset.
-
 function showMessage(id, message) {
   const el = document.getElementById(id);
   if (el) el.textContent = message;
 }
 
-// already logged in? skip the login/signup pages
 async function redirectIfLoggedIn() {
   if (await refreshSession()) {
     window.location.href = "/dashboard.html";
@@ -14,49 +11,53 @@ async function redirectIfLoggedIn() {
 
 const loginForm = document.getElementById("login-form");
 if (loginForm) {
-  redirectIfLoggedIn();
-  loginForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    showMessage("error", "");
-    const form = new FormData(loginForm);
-    try {
-      const data = await api("/auth/login", {
-        method: "POST",
-        body: JSON.stringify({
-          email: form.get("email"),
-          password: form.get("password"),
-        }),
-      });
-      setAccessToken(data.accessToken);
-      window.location.href = "/dashboard.html";
-    } catch (err) {
-      showMessage("error", err.message);
-    }
-  });
+  (async () => {
+    await redirectIfLoggedIn();
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      showMessage("error", "");
+      const form = new FormData(loginForm);
+      try {
+        const data = await api("/auth/login", {
+          method: "POST",
+          body: JSON.stringify({
+            email: form.get("email"),
+            password: form.get("password"),
+          }),
+        });
+        setAccessToken(data.accessToken);
+        window.location.href = "/dashboard.html";
+      } catch (err) {
+        showMessage("error", err.message);
+      }
+    });
+  })();
 }
 
 const signupForm = document.getElementById("signup-form");
 if (signupForm) {
-  redirectIfLoggedIn();
-  signupForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    showMessage("error", "");
-    const form = new FormData(signupForm);
-    try {
-      const data = await api("/auth/register", {
-        method: "POST",
-        body: JSON.stringify({
-          name: form.get("name"),
-          email: form.get("email"),
-          password: form.get("password"),
-        }),
-      });
-      setAccessToken(data.accessToken);
-      window.location.href = "/dashboard.html";
-    } catch (err) {
-      showMessage("error", err.message);
-    }
-  });
+  (async () => {
+    await redirectIfLoggedIn();
+    signupForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      showMessage("error", "");
+      const form = new FormData(signupForm);
+      try {
+        const data = await api("/auth/register", {
+          method: "POST",
+          body: JSON.stringify({
+            name: form.get("name"),
+            email: form.get("email"),
+            password: form.get("password"),
+          }),
+        });
+        setAccessToken(data.accessToken);
+        window.location.href = "/dashboard.html";
+      } catch (err) {
+        showMessage("error", err.message);
+      }
+    });
+  })();
 }
 
 const forgotForm = document.getElementById("forgot-form");
